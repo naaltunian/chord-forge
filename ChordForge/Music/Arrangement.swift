@@ -1,5 +1,5 @@
 enum InstrumentPart: CaseIterable {
-    case drums, bass, rhythmGuitar
+    case drums, bass, rhythmGuitar, leadGuitar, keys
 }
 
 struct Arrangement: Equatable {

@@ -9,46 +9,101 @@ struct ArrangementChecks {
         let repeated = RockArrangementGenerator.generate(key: eMinor, tempoBPM: 100, parts: allParts, seed: 0)
         let variation = RockArrangementGenerator.generate(key: eMinor, tempoBPM: 100, parts: allParts, seed: 1)
         let transposed = RockArrangementGenerator.generate(key: aMinor, tempoBPM: 100, parts: allParts, seed: 0)
-        let noBass = RockArrangementGenerator.generate(key: eMinor, tempoBPM: 100, parts: [.drums, .rhythmGuitar], seed: 0)
         let noParts = RockArrangementGenerator.generate(key: eMinor, tempoBPM: 100, parts: [], seed: 0)
 
         precondition(original == repeated, "The same inputs and seed should reproduce the arrangement")
-        precondition(original.tracks.map(\.part) == [.drums, .bass, .rhythmGuitar], "All prototype parts should be present")
+        precondition(original.tracks.map(\.part) == [.drums, .bass, .rhythmGuitar, .leadGuitar, .keys])
         precondition(variation.tracks != original.tracks, "The second seed should select a different groove")
-        precondition(noBass.tracks == original.tracks.filter { $0.part != .bass }, "Omitting bass should preserve the other parts")
+        for part in allParts {
+            let withoutPart = RockArrangementGenerator.generate(
+                key: eMinor, tempoBPM: 100, parts: allParts.subtracting([part]), seed: 0
+            )
+            precondition(withoutPart.tracks == original.tracks.filter { $0.part != part })
+            precondition(withoutPart.chords == original.chords)
+        }
         precondition(noParts.tracks.isEmpty && noParts.chords == original.chords, "Chords should be available with no instruments")
 
         precondition(original.chords.map { MusicLabels.chordSymbol($0.chord) } == ["Em", "C", "G", "D"])
         precondition(transposed.chords.map { MusicLabels.chordSymbol($0.chord) } == ["Am", "F", "C", "G"])
+        precondition(variation.chords.map { MusicLabels.chordSymbol($0.chord) } == ["Em", "Am", "C", "B7"])
         assertPitches(in: original, part: .bass, at: 0, equal: [40])
         assertPitches(in: transposed, part: .bass, at: 0, equal: [45])
         assertPitches(in: original, part: .rhythmGuitar, at: 0, equal: [52, 55, 59])
         assertPitches(in: transposed, part: .rhythmGuitar, at: 0, equal: [57, 60, 64])
         assertPitches(in: original, part: .rhythmGuitar, at: 4, equal: [48, 52, 55])
         assertPitches(in: transposed, part: .rhythmGuitar, at: 4, equal: [53, 57, 60])
+        assertPitches(in: original, part: .leadGuitar, at: 1.5, equal: [71])
+        assertPitches(in: transposed, part: .leadGuitar, at: 1.5, equal: [76])
+        assertPitches(in: original, part: .leadGuitar, at: 2, equal: [67])
+        assertPitches(in: variation, part: .leadGuitar, at: 1, equal: [64])
+        assertPitches(in: original, part: .keys, at: 0, equal: [55, 59, 64])
+        assertPitches(in: transposed, part: .keys, at: 0, equal: [57, 60, 64])
+        assertPitches(in: transposed, part: .keys, at: 2, equal: [57, 60, 64])
 
         let fSharpMajor = MusicalKey(tonic: PitchClass(.f, accidental: 1), mode: .major)
         precondition(MusicLabels.chordSymbol(fSharpMajor.chord(at: .seventh)) == "E♯dim")
         let bFlatMinor = MusicalKey(tonic: PitchClass(.b, accidental: -1), mode: .minor)
         precondition(MusicLabels.chordSymbol(bFlatMinor.chord(at: .sixth)) == "G♭")
         precondition(MusicLabels.spokenChord(bFlatMinor.chord(at: .tonic)) == "B flat minor")
+        let aMinorCadence = RockArrangementGenerator.generate(key: aMinor, tempoBPM: 100, parts: allParts, seed: 2)
+        precondition(aMinorCadence.chords.map { MusicLabels.chordSymbol($0.chord) } == ["Am7", "Dm7", "Bm7♭5", "E7♭9"])
+        assertPitches(in: aMinorCadence, part: .keys, at: 12, equal: [56, 59, 62, 64, 65])
+        assertPitches(in: aMinorCadence, part: .rhythmGuitar, at: 12, equal: [52, 56, 62, 65])
 
-        for arrangement in [original, variation, transposed, noBass, noParts] {
-            precondition(arrangement.tempoBPM == 100 && arrangement.beatsPerBar == 4)
-            precondition(arrangement.durationInBeats == 16)
-            precondition(arrangement.chords.map(\.startBeat) == [0, 4, 8, 12])
-            precondition(arrangement.chords.allSatisfy { $0.durationInBeats == 4 })
-            for track in arrangement.tracks {
-                let starts = track.notes.map(\.startBeat)
-                precondition(starts == starts.sorted(), "Note events should be in beat order")
-                precondition(track.notes.allSatisfy { note in
-                    note.startBeat >= 0 && note.durationInBeats > 0 &&
-                    note.startBeat + note.durationInBeats <= arrangement.durationInBeats
-                }, "Note events should fit inside the loop")
+        let raisedLeadingTone = RockArrangementGenerator.generate(key: eMinor, tempoBPM: 100, parts: allParts, seed: 9)
+        precondition(raisedLeadingTone.chords.map { MusicLabels.chordSymbol($0.chord) } == ["Em", "Am", "D♯dim7", "Em"])
+        let sameProgressionNewGroove = RockArrangementGenerator.generate(key: eMinor, tempoBPM: 100, parts: allParts, seed: 12)
+        precondition(sameProgressionNewGroove.chords == original.chords)
+        precondition(sameProgressionNewGroove.tracks != original.tracks)
+
+        for arrangement in [original, variation, transposed, noParts, aMinorCadence, raisedLeadingTone] {
+            checkTiming(arrangement)
+        }
+        checkAllKeys(parts: allParts)
+        print("Arrangement checks passed")
+    }
+
+    private static func checkAllKeys(parts: Set<InstrumentPart>) {
+        var rootsByQuality: [Chord.Quality: Set<Int>] = [:]
+        for mode in MusicalKey.Mode.allCases {
+            precondition(mode.tonics.map(\.chromaticIndex) == Array(0..<12))
+            let referenceKey = MusicalKey(tonic: PitchClass(.c), mode: mode)
+            for tonic in mode.tonics {
+                let key = MusicalKey(tonic: tonic, mode: mode)
+                var progressions: Set<[String]> = []
+                for seed in UInt64(0)..<12 {
+                    let arrangement = RockArrangementGenerator.generate(key: key, tempoBPM: 100, parts: parts, seed: seed)
+                    let reference = RockArrangementGenerator.generate(key: referenceKey, tempoBPM: 100, parts: parts, seed: seed)
+                    checkTiming(arrangement)
+                    let chordSymbols = arrangement.chords.map { MusicLabels.chordSymbol($0.chord) }
+                    precondition(progressions.insert(chordSymbols).inserted, "Each variation should change the progression")
+                    for (event, baseline) in zip(arrangement.chords, reference.chords) {
+                        precondition(event.chord.quality == baseline.chord.quality)
+                        let transposedRoot = (baseline.chord.root.chromaticIndex + tonic.chromaticIndex) % 12
+                        precondition(event.chord.root.chromaticIndex == transposedRoot)
+                        rootsByQuality[event.chord.quality, default: []].insert(event.chord.root.chromaticIndex)
+                    }
+                }
             }
         }
+        for quality in Chord.Quality.allCases {
+            precondition(rootsByQuality[quality] == Set(0..<12), "Every chord quality should occur in all 12 pitches")
+        }
+    }
 
-        print("Arrangement checks passed")
+    private static func checkTiming(_ arrangement: Arrangement) {
+        precondition(arrangement.tempoBPM == 100 && arrangement.beatsPerBar == 4)
+        precondition(arrangement.durationInBeats == 16)
+        precondition(arrangement.chords.map(\.startBeat) == [0, 4, 8, 12])
+        precondition(arrangement.chords.allSatisfy { $0.durationInBeats == 4 })
+        for track in arrangement.tracks {
+            let starts = track.notes.map(\.startBeat)
+            precondition(starts == starts.sorted(), "Note events should be in beat order")
+            precondition(track.notes.allSatisfy { note in
+                note.startBeat >= 0 && note.durationInBeats > 0 &&
+                note.startBeat + note.durationInBeats <= arrangement.durationInBeats
+            }, "Note events should fit inside the loop")
+        }
     }
 
     private static func assertPitches(in arrangement: Arrangement, part: InstrumentPart, at beat: Double, equal notes: [UInt8]) {

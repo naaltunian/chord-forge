@@ -6,7 +6,9 @@ struct SampleLoopRenderer {
     private let sampleDirectory: URL
     private var samples: [String: AVAudioPCMBuffer] = [:]
     private static let bassRoots = [36, 37, 38, 39, 40]
-    private static let guitarRoots = [48, 50, 52, 55, 59, 61, 64, 67]
+    private static let rhythmRoots = [48, 50, 52, 55, 59, 61, 64, 67]
+    private static let leadRoots = [64, 67, 71, 72, 74, 77, 80, 82]
+    private static let pianoRoots = [55, 57, 60, 62, 64, 67]
 
     init(sampleDirectory: URL) {
         self.sampleDirectory = sampleDirectory
@@ -27,15 +29,16 @@ struct SampleLoopRenderer {
         for track in arrangement.tracks {
             var previousBeat = -1.0
             var stringIndex = 0
-            var strumIndex = -1
+            var onsetIndex = -1
             var drumTakes: [String: Int] = [:]
             for (noteIndex, note) in track.notes.enumerated() {
                 if note.startBeat != previousBeat {
-                    strumIndex += 1
+                    onsetIndex += 1
                     stringIndex = 0
                     previousBeat = note.startBeat
                 }
                 let baseFrame = Int((note.startBeat * framesPerBeat).rounded())
+                let gateFrames = Int(note.durationInBeats * framesPerBeat)
                 switch (track.part, note.sound) {
                 case (.drums, .drum(let drum)):
                     let (name, gain): (String, Float)
@@ -54,18 +57,31 @@ struct SampleLoopRenderer {
                     let root = Self.closestRoot(to: pitch, in: Self.bassRoots)
                     let sample = try load("bass-\(root)")
                     Self.mix(sample, into: loop, at: baseFrame, semitones: pitch - root,
-                             gain: noteIndex.isMultiple(of: 2) ? 0.31 : 0.27,
-                             gateFrames: Int(note.durationInBeats * framesPerBeat))
+                             gain: noteIndex.isMultiple(of: 2) ? 0.31 : 0.27, gateFrames: gateFrames)
                 case (.rhythmGuitar, .pitched(let midiNumber)):
                     let pitch = Int(midiNumber)
-                    let root = Self.closestRoot(to: pitch, in: Self.guitarRoots)
-                    let take = strumIndex % 2 + 1
+                    let root = Self.closestRoot(to: pitch, in: Self.rhythmRoots)
+                    let take = onsetIndex % 2 + 1
                     let sample = try load("guitar-\(root)-\(take)")
                     let strumOffset = Int(Double(stringIndex) * 0.009 * Self.format.sampleRate)
                     Self.mix(sample, into: loop, at: baseFrame + strumOffset, semitones: pitch - root,
                              gain: take == 1 ? 0.13 : 0.105,
-                             gateFrames: max(1, Int(note.durationInBeats * framesPerBeat) - strumOffset))
+                             gateFrames: max(1, gateFrames - strumOffset))
                     stringIndex += 1
+                case (.leadGuitar, .pitched(let midiNumber)):
+                    let pitch = Int(midiNumber)
+                    let root = Self.closestRoot(to: pitch, in: Self.leadRoots)
+                    let take = noteIndex % 2 + 1
+                    let sample = try load("lead-\(root)-\(take)")
+                    Self.mix(sample, into: loop, at: baseFrame, semitones: pitch - root,
+                             gain: take == 1 ? 0.18 : 0.15, gateFrames: gateFrames)
+                case (.keys, .pitched(let midiNumber)):
+                    let pitch = Int(midiNumber)
+                    let root = Self.closestRoot(to: pitch, in: Self.pianoRoots)
+                    let layer = onsetIndex.isMultiple(of: 2) ? 3 : 2
+                    let sample = try load("keys-\(root)-\(layer)")
+                    Self.mix(sample, into: loop, at: baseFrame, semitones: pitch - root,
+                             gain: layer == 3 ? 0.090 : 0.068, gateFrames: gateFrames)
                 default:
                     throw RenderError.invalidNote
                 }
