@@ -1,0 +1,159 @@
+import AVFoundation
+
+struct SampleLoopRenderer {
+    static let format = AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 2)!
+
+    private let sampleDirectory: URL
+    private var samples: [String: AVAudioPCMBuffer] = [:]
+    private static let bassRoots = [36, 37, 38, 39, 40]
+    private static let guitarRoots = [48, 50, 52, 55, 59, 61, 64, 67]
+
+    init(sampleDirectory: URL) {
+        self.sampleDirectory = sampleDirectory
+    }
+
+    mutating func render(_ arrangement: Arrangement) throws -> AVAudioPCMBuffer {
+        let framesPerBeat = Self.format.sampleRate * 60 / Double(arrangement.tempoBPM)
+        let frameCount = AVAudioFrameCount((arrangement.durationInBeats * framesPerBeat).rounded())
+        guard let loop = AVAudioPCMBuffer(pcmFormat: Self.format, frameCapacity: frameCount),
+              let channels = loop.floatChannelData else {
+            throw RenderError.bufferAllocation
+        }
+        loop.frameLength = frameCount
+        for channel in 0..<Int(loop.format.channelCount) {
+            channels[channel].update(repeating: 0, count: Int(frameCount))
+        }
+
+        for track in arrangement.tracks {
+            var previousBeat = -1.0
+            var stringIndex = 0
+            var strumIndex = -1
+            var drumTakes: [String: Int] = [:]
+            for (noteIndex, note) in track.notes.enumerated() {
+                if note.startBeat != previousBeat {
+                    strumIndex += 1
+                    stringIndex = 0
+                    previousBeat = note.startBeat
+                }
+                let baseFrame = Int((note.startBeat * framesPerBeat).rounded())
+                switch (track.part, note.sound) {
+                case (.drums, .drum(let drum)):
+                    let (name, gain): (String, Float)
+                    switch drum {
+                    case .kick: (name, gain) = ("kick", 0.38)
+                    case .snare: (name, gain) = ("snare", 0.32)
+                    case .closedHiHat:
+                        (name, gain) = ("hat", note.startBeat.truncatingRemainder(dividingBy: 1) == 0 ? 0.13 : 0.08)
+                    }
+                    let take = drumTakes[name, default: 0] % 2 + 1
+                    drumTakes[name, default: 0] += 1
+                    let sample = try load("\(name)-\(take)")
+                    Self.mix(sample, into: loop, at: baseFrame, semitones: 0, gain: gain)
+                case (.bass, .pitched(let midiNumber)):
+                    let pitch = Int(midiNumber)
+                    let root = Self.closestRoot(to: pitch, in: Self.bassRoots)
+                    let sample = try load("bass-\(root)")
+                    Self.mix(sample, into: loop, at: baseFrame, semitones: pitch - root,
+                             gain: noteIndex.isMultiple(of: 2) ? 0.31 : 0.27,
+                             gateFrames: Int(note.durationInBeats * framesPerBeat))
+                case (.rhythmGuitar, .pitched(let midiNumber)):
+                    let pitch = Int(midiNumber)
+                    let root = Self.closestRoot(to: pitch, in: Self.guitarRoots)
+                    let take = strumIndex % 2 + 1
+                    let sample = try load("guitar-\(root)-\(take)")
+                    let strumOffset = Int(Double(stringIndex) * 0.009 * Self.format.sampleRate)
+                    Self.mix(sample, into: loop, at: baseFrame + strumOffset, semitones: pitch - root,
+                             gain: take == 1 ? 0.13 : 0.105,
+                             gateFrames: max(1, Int(note.durationInBeats * framesPerBeat) - strumOffset))
+                    stringIndex += 1
+                default:
+                    throw RenderError.invalidNote
+                }
+            }
+        }
+        Self.limitPeak(of: loop)
+        return loop
+    }
+
+    static func loopBeat(at sampleTime: AVAudioFramePosition, frameCount: AVAudioFrameCount, durationInBeats: Double) -> Double {
+        guard sampleTime > 0, frameCount > 0 else { return 0 }
+        return Double(sampleTime % AVAudioFramePosition(frameCount)) / Double(frameCount) * durationInBeats
+    }
+
+    private static func closestRoot(to pitch: Int, in roots: [Int]) -> Int {
+        roots.min { abs($0 - pitch) < abs($1 - pitch) }!
+    }
+
+    private mutating func load(_ name: String) throws -> AVAudioPCMBuffer {
+        if let sample = samples[name] { return sample }
+
+        let url = sampleDirectory.appendingPathComponent(name).appendingPathExtension("wav")
+        let file = try AVAudioFile(forReading: url)
+        guard let sample = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(file.length)) else {
+            throw RenderError.bufferAllocation
+        }
+        try file.read(into: sample)
+        guard sample.frameLength >= 2, sample.floatChannelData != nil else {
+            throw RenderError.emptySample
+        }
+        samples[name] = sample
+        return sample
+    }
+
+    private static func mix(
+        _ source: AVAudioPCMBuffer,
+        into destination: AVAudioPCMBuffer,
+        at startFrame: Int,
+        semitones: Int,
+        gain: Float,
+        gateFrames: Int? = nil
+    ) {
+        let sourceChannels = source.floatChannelData!
+        let outputChannels = destination.floatChannelData!
+        let step = pow(2, Double(semitones) / 12) * source.format.sampleRate / format.sampleRate
+        let sourceFrames = Int(Double(source.frameLength - 1) / step)
+        let remaining = Int(destination.frameLength) - startFrame
+        let frames = min(sourceFrames, gateFrames ?? sourceFrames, remaining)
+        guard frames > 0 else { return }
+
+        // Short releases prevent clicks when a note ends or a drum tail hits the loop boundary.
+        let release = min(frames, Int(format.sampleRate * (gateFrames == nil ? 0.008 : 0.035)))
+        let releaseStart = frames - release
+
+        for channel in 0..<Int(destination.format.channelCount) {
+            let input = sourceChannels[min(channel, Int(source.format.channelCount) - 1)]
+            let output = outputChannels[channel].advanced(by: startFrame)
+            for frame in 0..<frames {
+                let position = Double(frame) * step
+                let index = Int(position)
+                let fraction = Float(position - Double(index))
+                let value = input[index] + (input[index + 1] - input[index]) * fraction
+                let envelope: Float = frame < releaseStart ? 1 : Float(frames - 1 - frame) / Float(release)
+                output[frame] += value * gain * envelope
+            }
+        }
+    }
+
+    private static func limitPeak(of buffer: AVAudioPCMBuffer) {
+        let channels = buffer.floatChannelData!
+        let channelCount = Int(buffer.format.channelCount)
+        let frames = Int(buffer.frameLength)
+        var peak: Float = 0
+        for channel in 0..<channelCount {
+            for frame in 0..<frames {
+                peak = max(peak, abs(channels[channel][frame]))
+            }
+        }
+        guard peak > 0.92 else { return }
+        let gain: Float = 0.92 / peak
+        for channel in 0..<channelCount {
+            for frame in 0..<frames {
+                channels[channel][frame] *= gain
+            }
+        }
+    }
+
+    private enum RenderError: Error {
+        case bufferAllocation, emptySample, invalidNote
+    }
+}
