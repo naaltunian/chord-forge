@@ -2,30 +2,44 @@ import AVFoundation
 import SwiftUI
 
 struct PracticeView: View {
+    private static let tempoRange = 40...220
+    private static let defaultTempo = 100
+
     @State private var enabledParts = Set(InstrumentPart.allCases)
     @State private var tonicIndex = 4
     @State private var mode = MusicalKey.Mode.minor
+    @State private var tempoBPM = Self.defaultTempo
+    @State private var tempoEntry = String(Self.defaultTempo)
+    @FocusState private var isEditingTempo: Bool
     @State private var seed: UInt64 = 0
     @State private var transport = PracticeTransport()
     @State private var showingCredits = false
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @ScaledMetric(relativeTo: .body) private var tempoFieldWidth = 64.0
 
-    var body: some View {
-        let arrangement = RockArrangementGenerator.generate(
+    private var selectedArrangement: Arrangement {
+        RockArrangementGenerator.generate(
             key: MusicalKey(tonic: mode.tonics[tonicIndex], mode: mode),
-            tempoBPM: 100,
+            tempoBPM: tempoBPM,
             parts: enabledParts,
             seed: seed
         )
+    }
+
+    var body: some View {
+        let arrangement = selectedArrangement
 
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 28) {
-                    Text("Rock · \(arrangement.tempoBPM) BPM")
+                    Text("Rock")
                         .font(.title3.weight(.semibold))
                         .foregroundStyle(.secondary)
 
-                    keyControls
+                    VStack(spacing: 12) {
+                        keyControls
+                        tempoControls
+                    }
 
                     VStack(alignment: .leading, spacing: 12) {
                         Text("Chord progression")
@@ -41,13 +55,17 @@ struct PracticeView: View {
                         ? AnyLayout(VStackLayout(alignment: .leading))
                         : AnyLayout(HStackLayout())
                     controls {
-                        Button("Play", systemImage: "play.fill") { transport.play(arrangement) }
-                            .buttonStyle(.borderedProminent)
-                            .disabled(transport.isPlaying || arrangement.tracks.isEmpty)
+                        Button("Play", systemImage: "play.fill") {
+                            applyTempoEntry()
+                            transport.play(selectedArrangement)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(transport.isPlaying || arrangement.tracks.isEmpty)
                         Button("Stop", systemImage: "stop.fill") { transport.stop() }
                             .buttonStyle(.bordered)
                             .disabled(!transport.isPlaying)
                         Button("Regenerate", systemImage: "arrow.clockwise") {
+                            applyTempoEntry()
                             transport.stop()
                             seed &+= 1
                         }
@@ -82,7 +100,9 @@ struct PracticeView: View {
                 Button("Sound credits", systemImage: "info.circle") { showingCredits = true }
             }
         }
-        .onChange(of: arrangement) { transport.stop() }
+        .onChange(of: tonicIndex) { transport.stop() }
+        .onChange(of: mode) { transport.stop() }
+        .onChange(of: enabledParts) { transport.stop() }
         .onDisappear { transport.stop() }
         .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)) { notification in
             if notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt == AVAudioSession.InterruptionType.began.rawValue {
@@ -113,6 +133,62 @@ struct PracticeView: View {
             }
             .pickerStyle(.segmented)
         }
+    }
+
+    private var tempoControls: some View {
+        let sliderValue = Binding(get: { Double(tempoBPM) }, set: { setTempo(Int($0)) })
+        let stepperValue = Binding(get: { tempoBPM }, set: setTempo)
+        let sliderRange = Double(Self.tempoRange.lowerBound)...Double(Self.tempoRange.upperBound)
+        return VStack(spacing: 4) {
+            let controls = dynamicTypeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading))
+                : AnyLayout(HStackLayout())
+            controls {
+                HStack {
+                    TextField("BPM", text: $tempoEntry)
+                        .keyboardType(.numberPad)
+                        .submitLabel(.done)
+                        .textFieldStyle(.roundedBorder)
+                        .multilineTextAlignment(.trailing)
+                        .monospacedDigit()
+                        .frame(width: tempoFieldWidth)
+                        .focused($isEditingTempo)
+                        .onSubmit(applyTempoEntry)
+                        .accessibilityLabel("Tempo in beats per minute")
+                    Text("BPM").accessibilityHidden(true)
+                    if isEditingTempo {
+                        Button("Done", action: applyTempoEntry)
+                            .buttonStyle(.bordered)
+                    }
+                }
+                Spacer(minLength: 0)
+                Stepper("Tempo", value: stepperValue, in: Self.tempoRange)
+                    .labelsHidden()
+                    .accessibilityValue("\(tempoBPM) beats per minute")
+            }
+            Slider(value: sliderValue, in: sliderRange, step: 1) {
+                Text("Tempo slider")
+            }
+            .accessibilityValue("\(tempoBPM) beats per minute")
+        }
+        .onChange(of: isEditingTempo) { _, isEditing in
+            if !isEditing { applyTempoEntry() }
+        }
+    }
+
+    private func applyTempoEntry() {
+        let entry = tempoEntry.trimmingCharacters(in: .whitespacesAndNewlines)
+        setTempo(Int(entry) ?? tempoBPM)
+    }
+
+    private func setTempo(_ requested: Int) {
+        let tempo = min(max(requested, Self.tempoRange.lowerBound), Self.tempoRange.upperBound)
+        if tempo != tempoBPM {
+            transport.stop()
+            tempoBPM = tempo
+        }
+        tempoEntry = String(tempo)
+        isEditingTempo = false
     }
 
     private func chordGrid(_ arrangement: Arrangement, currentBeat: Double) -> some View {

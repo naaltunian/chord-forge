@@ -12,7 +12,7 @@ To build for the simulator from the command line with full Xcode selected:
 xcodebuild -project ChordForge.xcodeproj -scheme ChordForge -destination 'generic/platform=iOS Simulator' -derivedDataPath DerivedData build
 ```
 
-The practice screen generates a four-bar rock arrangement at 100 BPM in any of the 12 major or 12 minor keys. Regenerate cycles through 12 progressions per key and alternates grooves on each pass. The progressions use 25 chord qualities, including power chords, suspended chords, seventh chords, and extensions through thirteenths. Tap Play to hear the loop and follow the chord highlight. Stop, Regenerate, and changing the key or instruments return playback to bar one.
+The practice screen generates a four-bar rock arrangement in any of the 12 major or 12 minor keys. Type an exact tempo in the BPM box and tap Done, drag the slider, or use the stepper for 1 BPM adjustments. The range is 40 to 220 BPM and the default is 100 BPM. Regenerate cycles through 12 progressions per key and alternates grooves on each pass. The progressions use 25 chord qualities, including power chords, suspended chords, seventh chords, and extensions through thirteenths. Tap Play to hear the loop and follow the chord highlight. Stop, Regenerate, and changing the key, tempo, or instruments return playback to bar one.
 
 The app uses AVFoundation to render and loop bundled recordings of an acoustic drum kit, electric bass, clean rhythm guitar, overdriven lead guitar, and upright piano. All five parts can be enabled independently. Playback works offline and requires no third-party runtime libraries. See the [sample credits and licenses](ChordForge/Samples/Sources.md) for sources and redistribution terms.
 

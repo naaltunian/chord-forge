@@ -9,8 +9,8 @@ struct PlaybackChecks {
         let eMinor = MusicalKey(tonic: PitchClass(.e), mode: .minor)
         let aMinor = MusicalKey(tonic: PitchClass(.a), mode: .minor)
 
-        func render(_ key: MusicalKey, parts: Set<InstrumentPart>, seed: UInt64 = 0) throws -> AVAudioPCMBuffer {
-            try renderer.render(RockArrangementGenerator.generate(key: key, tempoBPM: 100, parts: parts, seed: seed))
+        func render(_ key: MusicalKey, parts: Set<InstrumentPart>, seed: UInt64 = 0, tempo: Int = 100) throws -> AVAudioPCMBuffer {
+            try renderer.render(RockArrangementGenerator.generate(key: key, tempoBPM: tempo, parts: parts, seed: seed))
         }
 
         let mix = try render(eMinor, parts: all)
@@ -25,25 +25,15 @@ struct PlaybackChecks {
         let leadAndKeys = try render(eMinor, parts: [.leadGuitar, .keys])
         let extended = try render(eMinor, parts: all, seed: 11)
 
-        let framesPerBar = AVAudioFramePosition(mix.format.sampleRate * 2.4)
-        precondition(mix.frameLength == framesPerBar * 4, "The buffer must fit exactly four bars")
-
-        func beat(_ frame: AVAudioFramePosition) -> Double {
-            SampleLoopRenderer.loopBeat(at: frame, frameCount: mix.frameLength, durationInBeats: 16)
+        checkLoopTiming(mix, tempo: 100)
+        for tempo in [40, 137, 220] {
+            let loop = try render(eMinor, parts: all, tempo: tempo)
+            checkLoopTiming(loop, tempo: tempo)
+            checkSignal(loop)
         }
-
-        for bar in 1...4 {
-            let barStart = AVAudioFramePosition(bar) * framesPerBar
-            precondition(Int(beat(barStart - 1) / 4) == bar - 1)
-            precondition(Int(beat(barStart) / 4) == bar % 4)
-        }
-        precondition(beat(-1) == 0 && beat(5 * framesPerBar) == 4)
 
         for buffer in [mix, transposed, noBass, bass, drums, guitar, lead, keys, leadAndKeys, extended] {
-            let signal = samples(in: buffer)
-            precondition(signal.allSatisfy { $0.isFinite && abs($0) <= 0.921 })
-            precondition(signal.contains { abs($0) > 0.01 }, "Each enabled part must produce audio")
-            precondition(signal.last == 0, "The loop must reach silence at the boundary")
+            checkSignal(buffer)
         }
 
         precondition(samples(in: silent).allSatisfy { $0 == 0 })
@@ -78,6 +68,33 @@ struct PlaybackChecks {
         }
 
         print("Playback checks passed")
+    }
+
+    private static func checkLoopTiming(_ buffer: AVAudioPCMBuffer, tempo: Int) {
+        let framesPerBar = buffer.format.sampleRate * 240 / Double(tempo)
+        let loopFrames = AVAudioFramePosition(buffer.frameLength)
+        precondition(loopFrames == AVAudioFramePosition((framesPerBar * 4).rounded()),
+                     "The buffer must fit four bars at the selected tempo")
+
+        func beat(_ frame: AVAudioFramePosition) -> Double {
+            SampleLoopRenderer.loopBeat(at: frame, frameCount: buffer.frameLength, durationInBeats: 16)
+        }
+
+        for bar in 1...3 {
+            let barStart = AVAudioFramePosition((Double(bar) * framesPerBar).rounded())
+            // Both the note scheduler and clock round from fractional audio frames.
+            precondition(Int(beat(barStart - 1) / 4) == bar - 1)
+            precondition(Int(beat(barStart + 1) / 4) == bar)
+        }
+        precondition(beat(-1) == 0)
+        precondition(Int(beat(loopFrames - 1) / 4) == 3 && beat(loopFrames) == 0)
+    }
+
+    private static func checkSignal(_ buffer: AVAudioPCMBuffer) {
+        let signal = samples(in: buffer)
+        precondition(signal.allSatisfy { $0.isFinite && abs($0) <= 0.921 })
+        precondition(signal.contains { abs($0) > 0.01 }, "Each enabled part must produce audio")
+        precondition(signal.last == 0, "The loop must reach silence at the boundary")
     }
 
     private static func samples(in buffer: AVAudioPCMBuffer) -> [Float] {
