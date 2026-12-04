@@ -12,4 +12,14 @@ To build for the simulator from the command line with full Xcode selected:
 xcodebuild -project ChordForge.xcodeproj -scheme ChordForge -destination 'generic/platform=iOS Simulator' -derivedDataPath DerivedData build
 ```
 
-The first screen uses a fixed E minor progression and lets you toggle the three prototype instrument parts. The toggles update the screen's selection state. Track generation and audio playback are upcoming milestones.
+The practice screen generates a four-bar E minor rock arrangement at 100 BPM. The displayed chords and selected parts come from the same arrangement. The instrument toggles control which note tracks are generated. Audio playback is the next milestone.
+
+## Check the arrangement generator
+
+Run the platform-independent checks with the Swift command-line tools:
+
+```sh
+mkdir -p DerivedData
+swiftc -module-cache-path DerivedData/ModuleCache ChordForge/Music/*.swift Tests/ArrangementChecks.swift -o DerivedData/arrangement-checks
+DerivedData/arrangement-checks
+```

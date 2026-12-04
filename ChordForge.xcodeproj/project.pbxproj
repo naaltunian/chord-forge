@@ -8,12 +8,20 @@
 /* Begin PBXBuildFile section */
 		A00000000000000000000001 = {isa = PBXBuildFile; fileRef = A00000000000000000000003; };
 		A00000000000000000000002 = {isa = PBXBuildFile; fileRef = A00000000000000000000004; };
+		A00000000000000000000016 = {isa = PBXBuildFile; fileRef = A00000000000000000000012; };
+		A00000000000000000000017 = {isa = PBXBuildFile; fileRef = A00000000000000000000013; };
+		A00000000000000000000018 = {isa = PBXBuildFile; fileRef = A00000000000000000000014; };
+		A00000000000000000000019 = {isa = PBXBuildFile; fileRef = A00000000000000000000015; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
 		A00000000000000000000003 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChordForgeApp.swift; sourceTree = "<group>"; };
 		A00000000000000000000004 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PracticeView.swift; sourceTree = "<group>"; };
 		A00000000000000000000005 = {isa = PBXFileReference; explicitFileType = wrapper.application; path = ChordForge.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		A00000000000000000000012 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Arrangement.swift; sourceTree = "<group>"; };
+		A00000000000000000000013 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Harmony.swift; sourceTree = "<group>"; };
+		A00000000000000000000014 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MusicLabels.swift; sourceTree = "<group>"; };
+		A00000000000000000000015 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RockArrangementGenerator.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXGroup section */
@@ -24,7 +32,7 @@
 		};
 		A00000000000000000000007 = {
 			isa = PBXGroup;
-			children = (A00000000000000000000003, A00000000000000000000004);
+			children = (A00000000000000000000003, A00000000000000000000004, A0000000000000000000001A);
 			path = ChordForge;
 			sourceTree = "<group>";
 		};
@@ -32,6 +40,12 @@
 			isa = PBXGroup;
 			children = (A00000000000000000000005);
 			name = Products;
+			sourceTree = "<group>";
+		};
+		A0000000000000000000001A = {
+			isa = PBXGroup;
+			children = (A00000000000000000000012, A00000000000000000000013, A00000000000000000000014, A00000000000000000000015);
+			path = Music;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -54,7 +68,7 @@
 		A0000000000000000000000A = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
-			files = (A00000000000000000000001, A00000000000000000000002);
+			files = (A00000000000000000000001, A00000000000000000000002, A00000000000000000000016, A00000000000000000000017, A00000000000000000000018, A00000000000000000000019);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
