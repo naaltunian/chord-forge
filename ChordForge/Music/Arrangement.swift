@@ -1,3 +1,7 @@
+enum MusicGenre: CaseIterable {
+    case rock, punk
+}
+
 enum InstrumentPart: CaseIterable {
     case drums, bass, rhythmGuitar, leadGuitar, keys
 }
@@ -30,6 +34,7 @@ struct Arrangement: Equatable {
     }
 
     let key: MusicalKey
+    let genre: MusicGenre
     let tempoBPM: Int
     let beatsPerBar: Int
     let durationInBeats: Double

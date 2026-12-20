@@ -8,6 +8,7 @@ struct PracticeView: View {
     @State private var enabledParts = Set(InstrumentPart.allCases)
     @State private var tonicIndex = 4
     @State private var mode = MusicalKey.Mode.minor
+    @State private var genre = MusicGenre.rock
     @State private var tempoBPM = Self.defaultTempo
     @State private var tempoEntry = String(Self.defaultTempo)
     @FocusState private var isEditingTempo: Bool
@@ -18,11 +19,12 @@ struct PracticeView: View {
     @ScaledMetric(relativeTo: .body) private var tempoFieldWidth = 64.0
 
     private var selectedArrangement: Arrangement {
-        RockArrangementGenerator.generate(
+        ArrangementGenerator.generate(
             key: MusicalKey(tonic: mode.tonics[tonicIndex], mode: mode),
             tempoBPM: tempoBPM,
             parts: enabledParts,
-            seed: seed
+            seed: seed,
+            genre: genre
         )
     }
 
@@ -32,11 +34,13 @@ struct PracticeView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 28) {
-                    Text("Rock")
-                        .font(.title3.weight(.semibold))
-                        .foregroundStyle(.secondary)
-
                     VStack(spacing: 12) {
+                        Picker("Genre", selection: $genre) {
+                            ForEach(MusicGenre.allCases, id: \.self) { genre in
+                                Text(MusicLabels.genreName(genre)).tag(genre)
+                            }
+                        }
+                        .pickerStyle(.segmented)
                         keyControls
                         tempoControls
                     }
@@ -102,6 +106,7 @@ struct PracticeView: View {
         }
         .onChange(of: tonicIndex) { transport.stop() }
         .onChange(of: mode) { transport.stop() }
+        .onChange(of: genre) { transport.stop() }
         .onChange(of: enabledParts) { transport.stop() }
         .onDisappear { transport.stop() }
         .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)) { notification in

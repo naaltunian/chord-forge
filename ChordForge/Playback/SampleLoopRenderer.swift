@@ -7,6 +7,7 @@ struct SampleLoopRenderer {
     private var samples: [String: AVAudioPCMBuffer] = [:]
     private static let bassRoots = [36, 37, 38, 39, 40]
     private static let rhythmRoots = [48, 50, 52, 55, 59, 61, 64, 67]
+    private static let punkRhythmRoots = [40, 41, 45, 48, 50, 52, 55, 59, 61]
     private static let leadRoots = [64, 67, 71, 72, 74, 77, 80, 82]
     private static let pianoRoots = [55, 57, 60, 62, 64, 67]
 
@@ -60,12 +61,17 @@ struct SampleLoopRenderer {
                              gain: noteIndex.isMultiple(of: 2) ? 0.31 : 0.27, gateFrames: gateFrames)
                 case (.rhythmGuitar, .pitched(let midiNumber)):
                     let pitch = Int(midiNumber)
-                    let root = Self.closestRoot(to: pitch, in: Self.rhythmRoots)
+                    let isPunk = arrangement.genre == .punk
+                    let roots = isPunk ? Self.punkRhythmRoots : Self.rhythmRoots
+                    let root = Self.closestRoot(to: pitch, in: roots)
                     let take = onsetIndex % 2 + 1
-                    let sample = try load("guitar-\(root)-\(take)")
-                    let strumOffset = Int(Double(stringIndex) * 0.009 * Self.format.sampleRate)
+                    let prefix = isPunk ? "punk-guitar" : "guitar"
+                    let sample = try load("\(prefix)-\(root)-\(take)")
+                    let strumSpacing = isPunk ? 0.004 : 0.009
+                    let strumOffset = Int(Double(stringIndex) * strumSpacing * Self.format.sampleRate)
+                    let gain: Float = isPunk ? (take == 1 ? 0.17 : 0.14) : (take == 1 ? 0.13 : 0.105)
                     Self.mix(sample, into: loop, at: baseFrame + strumOffset, semitones: pitch - root,
-                             gain: take == 1 ? 0.13 : 0.105,
+                             gain: gain,
                              gateFrames: max(1, gateFrames - strumOffset))
                     stringIndex += 1
                 case (.leadGuitar, .pitched(let midiNumber)):

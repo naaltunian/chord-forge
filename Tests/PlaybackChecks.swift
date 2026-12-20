@@ -9,8 +9,8 @@ struct PlaybackChecks {
         let eMinor = MusicalKey(tonic: PitchClass(.e), mode: .minor)
         let aMinor = MusicalKey(tonic: PitchClass(.a), mode: .minor)
 
-        func render(_ key: MusicalKey, parts: Set<InstrumentPart>, seed: UInt64 = 0, tempo: Int = 100) throws -> AVAudioPCMBuffer {
-            try renderer.render(RockArrangementGenerator.generate(key: key, tempoBPM: tempo, parts: parts, seed: seed))
+        func render(_ key: MusicalKey, parts: Set<InstrumentPart>, seed: UInt64 = 0, tempo: Int = 100, genre: MusicGenre = .rock) throws -> AVAudioPCMBuffer {
+            try renderer.render(ArrangementGenerator.generate(key: key, tempoBPM: tempo, parts: parts, seed: seed, genre: genre))
         }
 
         let mix = try render(eMinor, parts: all)
@@ -55,6 +55,20 @@ struct PlaybackChecks {
         precondition(samples(in: mix) != samples(in: extended))
         let repeated = try render(eMinor, parts: all)
         precondition(samples(in: mix) == samples(in: repeated), "Rendering should be deterministic")
+
+        let punk = try render(eMinor, parts: all, tempo: 160, genre: .punk)
+        let rockAtSameTempo = try render(eMinor, parts: all, tempo: 160)
+        checkLoopTiming(punk, tempo: 160)
+        checkSignal(punk)
+        precondition(samples(in: punk) != samples(in: rockAtSameTempo))
+        for part in all {
+            checkSignal(try render(eMinor, parts: [part], tempo: 160, genre: .punk))
+        }
+        for (tempo, seed) in [(40, UInt64(1)), (220, UInt64(2))] {
+            let loop = try render(aMinor, parts: all, seed: seed, tempo: tempo, genre: .punk)
+            checkLoopTiming(loop, tempo: tempo)
+            checkSignal(loop)
+        }
 
         if CommandLine.arguments.count == 2 {
             let url = URL(fileURLWithPath: CommandLine.arguments[1])

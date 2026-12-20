@@ -1,4 +1,11 @@
 enum MusicLabels {
+    static func genreName(_ genre: MusicGenre) -> String {
+        switch genre {
+        case .rock: "Rock"
+        case .punk: "Punk"
+        }
+    }
+
     static func partName(_ part: InstrumentPart) -> String {
         switch part {
         case .drums: "Drums"

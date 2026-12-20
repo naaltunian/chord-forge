@@ -24,7 +24,7 @@
 		A00000000000000000000012 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Arrangement.swift; sourceTree = "<group>"; };
 		A00000000000000000000013 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Harmony.swift; sourceTree = "<group>"; };
 		A00000000000000000000014 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MusicLabels.swift; sourceTree = "<group>"; };
-		A00000000000000000000015 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RockArrangementGenerator.swift; sourceTree = "<group>"; };
+		A00000000000000000000015 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArrangementGenerator.swift; sourceTree = "<group>"; };
 		A00000000000000000000024 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SampleLoopRenderer.swift; sourceTree = "<group>"; };
 		A00000000000000000000025 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PracticeTransport.swift; sourceTree = "<group>"; };
 		A00000000000000000000026 = {isa = PBXFileReference; lastKnownFileType = folder; path = Samples; sourceTree = "<group>"; };
