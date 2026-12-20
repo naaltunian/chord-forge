@@ -12,6 +12,8 @@ final class PracticeTransport {
     private var renderer: SampleLoopRenderer
     private var loopFrameCount: AVAudioFrameCount = 0
     private var loopDurationInBeats = 0.0
+    private var countInFrames: AVAudioFrameCount = 0
+    private var countInBeats = 0
 
     init() {
         let resources = Bundle.main.resourceURL ?? Bundle.main.bundleURL
@@ -20,18 +22,25 @@ final class PracticeTransport {
         engine.connect(player, to: engine.mainMixerNode, format: SampleLoopRenderer.format)
     }
 
-    func play(_ arrangement: Arrangement) {
+    func play(_ arrangement: Arrangement, countInBars: Int) {
         guard !isPlaying else { return }
         playbackError = nil
         var sessionActive = false
         do {
             let buffer = try renderer.render(arrangement)
+            let countIn = try renderer.renderCountIn(bars: countInBars, beatsPerBar: arrangement.beatsPerBar,
+                                                     tempoBPM: arrangement.tempoBPM)
             let session = AVAudioSession.sharedInstance()
             try session.setCategory(.playback, mode: .default)
             try session.setActive(true)
             sessionActive = true
             try engine.start()
+            if let countIn {
+                player.scheduleBuffer(countIn, at: nil)
+            }
             player.scheduleBuffer(buffer, at: nil, options: .loops)
+            countInFrames = countIn?.frameLength ?? 0
+            countInBeats = countInBars * arrangement.beatsPerBar
             loopFrameCount = buffer.frameLength
             loopDurationInBeats = arrangement.durationInBeats
             player.play()
@@ -52,14 +61,17 @@ final class PracticeTransport {
         deactivateSession()
     }
 
-    var currentBeat: Double {
-        guard isPlaying, let renderTime = player.lastRenderTime,
-              let playerTime = player.playerTime(forNodeTime: renderTime) else { return 0 }
-
-        // The scheduling clock can lead the speaker output by one downstream presentation delay.
-        let latencyFrames = AVAudioFramePosition((player.outputPresentationLatency * playerTime.sampleRate).rounded())
-        return SampleLoopRenderer.loopBeat(at: playerTime.sampleTime - latencyFrames,
-                                           frameCount: loopFrameCount, durationInBeats: loopDurationInBeats)
+    var position: PlaybackPosition {
+        guard isPlaying else { return .loop(beat: 0) }
+        var sampleTime: AVAudioFramePosition = 0
+        if let renderTime = player.lastRenderTime,
+           let playerTime = player.playerTime(forNodeTime: renderTime) {
+            // The scheduling clock can lead the speaker output by one downstream presentation delay.
+            let latencyFrames = AVAudioFramePosition((player.outputPresentationLatency * playerTime.sampleRate).rounded())
+            sampleTime = playerTime.sampleTime - latencyFrames
+        }
+        return .at(sampleTime: sampleTime, countInFrames: countInFrames, countInBeats: countInBeats,
+                   loopFrames: loopFrameCount, loopBeats: loopDurationInBeats)
     }
 
     private func deactivateSession() {

@@ -1,5 +1,31 @@
 import AVFoundation
 
+enum PlaybackPosition: Equatable {
+    case countIn(beat: Int, total: Int)
+    case loop(beat: Double)
+
+    static func at(
+        sampleTime: AVAudioFramePosition,
+        countInFrames: AVAudioFrameCount,
+        countInBeats: Int,
+        loopFrames: AVAudioFrameCount,
+        loopBeats: Double
+    ) -> PlaybackPosition {
+        let frame = max(0, sampleTime)
+        if frame < AVAudioFramePosition(countInFrames) && countInBeats > 0 {
+            let framesPerBeat = Double(countInFrames) / Double(countInBeats)
+            let beat = Int(Double(frame) / framesPerBeat)
+            // Match the renderer's rounded click positions, even at fractional frame tempos.
+            let nextBeatFrame = AVAudioFramePosition((Double(beat + 1) * framesPerBeat).rounded())
+            let elapsedBeats = frame >= nextBeatFrame ? beat + 1 : beat
+            return .countIn(beat: elapsedBeats + 1, total: countInBeats)
+        }
+        return .loop(beat: SampleLoopRenderer.loopBeat(
+            at: frame - AVAudioFramePosition(countInFrames), frameCount: loopFrames, durationInBeats: loopBeats
+        ))
+    }
+}
+
 struct SampleLoopRenderer {
     static let format = AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 2)!
 
@@ -15,17 +41,35 @@ struct SampleLoopRenderer {
         self.sampleDirectory = sampleDirectory
     }
 
+    mutating func renderCountIn(bars: Int, beatsPerBar: Int, tempoBPM: Int) throws -> AVAudioPCMBuffer? {
+        precondition(bars >= 0 && beatsPerBar > 0 && tempoBPM > 0)
+        guard bars > 0 else { return nil }
+        let beats = bars * beatsPerBar
+        let frameCount = AVAudioFrameCount((Double(beats) * Self.format.sampleRate * 60 / Double(tempoBPM)).rounded())
+        let buffer = try Self.emptyBuffer(frameCount: frameCount)
+        let framesPerBeat = Double(frameCount) / Double(beats)
+        let accentedHat = try load("hat-2")
+        let hat = try load("hat-1")
+        let kick = try load("kick-1")
+        let clickFrames = Int(min(Self.format.sampleRate * 0.1, framesPerBeat * 0.45))
+
+        for beat in 0..<beats {
+            let startFrame = Int((Double(beat) * framesPerBeat).rounded())
+            let isDownbeat = beat.isMultiple(of: beatsPerBar)
+            Self.mix(isDownbeat ? accentedHat : hat, into: buffer, at: startFrame,
+                     semitones: 0, gain: isDownbeat ? 0.5 : 0.35, gateFrames: clickFrames)
+            if isDownbeat {
+                Self.mix(kick, into: buffer, at: startFrame, semitones: 0,
+                         gain: 0.3, gateFrames: clickFrames)
+            }
+        }
+        return buffer
+    }
+
     mutating func render(_ arrangement: Arrangement) throws -> AVAudioPCMBuffer {
         let framesPerBeat = Self.format.sampleRate * 60 / Double(arrangement.tempoBPM)
         let frameCount = AVAudioFrameCount((arrangement.durationInBeats * framesPerBeat).rounded())
-        guard let loop = AVAudioPCMBuffer(pcmFormat: Self.format, frameCapacity: frameCount),
-              let channels = loop.floatChannelData else {
-            throw RenderError.bufferAllocation
-        }
-        loop.frameLength = frameCount
-        for channel in 0..<Int(loop.format.channelCount) {
-            channels[channel].update(repeating: 0, count: Int(frameCount))
-        }
+        let loop = try Self.emptyBuffer(frameCount: frameCount)
 
         for track in arrangement.tracks {
             var previousBeat = -1.0
@@ -100,6 +144,18 @@ struct SampleLoopRenderer {
     static func loopBeat(at sampleTime: AVAudioFramePosition, frameCount: AVAudioFrameCount, durationInBeats: Double) -> Double {
         guard sampleTime > 0, frameCount > 0 else { return 0 }
         return Double(sampleTime % AVAudioFramePosition(frameCount)) / Double(frameCount) * durationInBeats
+    }
+
+    private static func emptyBuffer(frameCount: AVAudioFrameCount) throws -> AVAudioPCMBuffer {
+        guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frameCount),
+              let channels = buffer.floatChannelData else {
+            throw RenderError.bufferAllocation
+        }
+        buffer.frameLength = frameCount
+        for channel in 0..<Int(buffer.format.channelCount) {
+            channels[channel].update(repeating: 0, count: Int(frameCount))
+        }
+        return buffer
     }
 
     private static func closestRoot(to pitch: Int, in roots: [Int]) -> Int {

@@ -11,6 +11,7 @@ struct PracticeView: View {
     @State private var genre = MusicGenre.rock
     @State private var tempoBPM = Self.defaultTempo
     @State private var tempoEntry = String(Self.defaultTempo)
+    @State private var countInBars = 1
     @FocusState private var isEditingTempo: Bool
     @State private var seed: UInt64 = 0
     @State private var transport = PracticeTransport()
@@ -43,16 +44,11 @@ struct PracticeView: View {
                         .pickerStyle(.segmented)
                         keyControls
                         tempoControls
+                        countInControls
                     }
 
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text("Chord progression")
-                            .font(.headline)
-                            .accessibilityAddTraits(.isHeader)
-
-                        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !transport.isPlaying)) { _ in
-                            chordGrid(arrangement, currentBeat: transport.currentBeat)
-                        }
+                    TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !transport.isPlaying)) { _ in
+                        progressionDisplay(arrangement, position: transport.position)
                     }
 
                     let controls = dynamicTypeSize.isAccessibilitySize
@@ -61,7 +57,7 @@ struct PracticeView: View {
                     controls {
                         Button("Play", systemImage: "play.fill") {
                             applyTempoEntry()
-                            transport.play(selectedArrangement)
+                            transport.play(selectedArrangement, countInBars: countInBars)
                         }
                         .buttonStyle(.borderedProminent)
                         .disabled(transport.isPlaying || arrangement.tracks.isEmpty)
@@ -196,12 +192,54 @@ struct PracticeView: View {
         isEditingTempo = false
     }
 
-    private func chordGrid(_ arrangement: Arrangement, currentBeat: Double) -> some View {
+    private var countInControls: some View {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading))
+            : AnyLayout(HStackLayout())
+        return layout {
+            Text("Count-in").font(.subheadline)
+            Picker("Count-in", selection: $countInBars) {
+                Text("Off").tag(0)
+                Text("1 bar").tag(1)
+                Text("2 bars").tag(2)
+            }
+            .pickerStyle(.segmented)
+        }
+    }
+
+    private func progressionDisplay(_ arrangement: Arrangement, position: PlaybackPosition) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            let layout = dynamicTypeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading))
+                : AnyLayout(HStackLayout())
+            layout {
+                Text("Chord progression")
+                    .font(.headline)
+                    .accessibilityAddTraits(.isHeader)
+                if case .countIn(let beat, let total) = position {
+                    Spacer(minLength: 0)
+                    Text("Count-in \(beat)/\(total)")
+                        .font(.subheadline.weight(.semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(Color.accentColor)
+                        .accessibilityLabel("Count-in, beat \(beat) of \(total)")
+                }
+            }
+            switch position {
+            case .countIn:
+                chordGrid(arrangement, currentBeat: nil)
+            case .loop(let beat):
+                chordGrid(arrangement, currentBeat: beat)
+            }
+        }
+    }
+
+    private func chordGrid(_ arrangement: Arrangement, currentBeat: Double?) -> some View {
         let columnCount = dynamicTypeSize.isAccessibilitySize ? 2 : 4
         return LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: columnCount)) {
             ForEach(arrangement.chords.indices, id: \.self) { index in
                 let event = arrangement.chords[index]
-                let isCurrent = event.startBeat <= currentBeat && currentBeat < event.startBeat + event.durationInBeats
+                let isCurrent = currentBeat.map { event.startBeat <= $0 && $0 < event.startBeat + event.durationInBeats } ?? false
                 VStack(spacing: 4) {
                     Text(MusicLabels.chordSymbol(event.chord))
                         .font(.title2.weight(.semibold))

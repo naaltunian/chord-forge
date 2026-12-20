@@ -70,6 +70,17 @@ struct PlaybackChecks {
             checkSignal(loop)
         }
 
+        let off = try renderer.renderCountIn(bars: 0, beatsPerBar: 4, tempoBPM: 100)
+        precondition(off == nil)
+        for tempo in [40, 100, 137, 220] {
+            for bars in [1, 2] {
+                let countIn = try renderer.renderCountIn(bars: bars, beatsPerBar: 4, tempoBPM: tempo)!
+                checkCountIn(countIn, beats: bars * 4, tempo: tempo)
+            }
+        }
+        let countIn = try renderer.renderCountIn(bars: 1, beatsPerBar: 4, tempoBPM: 100)!
+        try checkScheduledCountIn(countIn, loop: mix)
+
         if CommandLine.arguments.count == 2 {
             let url = URL(fileURLWithPath: CommandLine.arguments[1])
             var settings = mix.format.settings
@@ -82,6 +93,67 @@ struct PlaybackChecks {
         }
 
         print("Playback checks passed")
+    }
+
+    private static func checkCountIn(_ buffer: AVAudioPCMBuffer, beats: Int, tempo: Int) {
+        let expectedFrames = (buffer.format.sampleRate * Double(beats) * 60 / Double(tempo)).rounded()
+        precondition(Double(buffer.frameLength) == expectedFrames)
+        let signal = samples(in: buffer)
+        let framesPerBeat = Double(buffer.frameLength) / Double(beats)
+        let countFrames = AVAudioFramePosition(buffer.frameLength)
+        let loopFrames = AVAudioFrameCount((buffer.format.sampleRate * 16 * 60 / Double(tempo)).rounded())
+
+        func position(_ frame: AVAudioFramePosition, count: AVAudioFrameCount = buffer.frameLength) -> PlaybackPosition {
+            PlaybackPosition.at(sampleTime: frame, countInFrames: count, countInBeats: count == 0 ? 0 : beats,
+                                loopFrames: loopFrames, loopBeats: 16)
+        }
+
+        precondition(position(-100) == .countIn(beat: 1, total: beats))
+        for beat in 0..<beats {
+            let start = Int((Double(beat) * framesPerBeat).rounded())
+            let midpoint = Int((Double(beat) + 0.5) * framesPerBeat)
+            let end = Int((Double(beat + 1) * framesPerBeat).rounded())
+            precondition(signal[start..<midpoint].contains { abs($0) > 0.01 }, "Every count-in beat must be audible")
+            precondition(signal[midpoint..<end].allSatisfy { $0 == 0 }, "There must be a gap between clicks")
+            precondition(position(AVAudioFramePosition(start)) == .countIn(beat: beat + 1, total: beats))
+            precondition(position(AVAudioFramePosition(end - 1)) == .countIn(beat: beat + 1, total: beats))
+        }
+        precondition(position(countFrames) == .loop(beat: 0))
+        precondition(position(countFrames + AVAudioFramePosition(loopFrames)) == .loop(beat: 0))
+        precondition(position(0, count: 0) == .loop(beat: 0))
+        precondition(position(AVAudioFramePosition(loopFrames), count: 0) == .loop(beat: 0))
+    }
+
+    private static func checkScheduledCountIn(_ countIn: AVAudioPCMBuffer, loop: AVAudioPCMBuffer) throws {
+        let engine = AVAudioEngine()
+        let player = AVAudioPlayerNode()
+        engine.attach(player)
+        engine.connect(player, to: engine.mainMixerNode, format: loop.format)
+        try engine.enableManualRenderingMode(.offline, format: loop.format, maximumFrameCount: 4096)
+        try engine.start()
+        defer { player.stop(); engine.stop() }
+        player.scheduleBuffer(countIn, at: nil)
+        player.scheduleBuffer(loop, at: nil, options: .loops)
+        player.play()
+
+        let countFrames = Int(countIn.frameLength)
+        let loopFrames = Int(loop.frameLength)
+        let expectedCount = samples(in: countIn)
+        let expectedLoop = samples(in: loop)
+        let output = AVAudioPCMBuffer(pcmFormat: engine.manualRenderingFormat, frameCapacity: 4096)!
+        let totalFrames = countFrames + 2 * loopFrames
+        var renderedFrames = 0
+        while renderedFrames < totalFrames {
+            let frames = min(4096, totalFrames - renderedFrames)
+            let status = try engine.renderOffline(AVAudioFrameCount(frames), to: output)
+            precondition(status == .success && output.frameLength == frames)
+            for (offset, value) in samples(in: output).enumerated() {
+                let frame = renderedFrames + offset
+                let expected = frame < countFrames ? expectedCount[frame] : expectedLoop[(frame - countFrames) % loopFrames]
+                precondition(abs(value - expected) < 0.0001, "The count-in should play once before uninterrupted loops")
+            }
+            renderedFrames += frames
+        }
     }
 
     private static func checkLoopTiming(_ buffer: AVAudioPCMBuffer, tempo: Int) {
